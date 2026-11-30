@@ -1,5 +1,5 @@
 plugin.description: Check torrent status and tags on a timer, then move, link, copy, or relabel. A rule can require several tags at once.
-plugin.author: TagShift
+plugin.author: sh4rkt3ch
 plugin.version: 1.0.0
 plugin.runlevel: 10
 rtorrent.remote: error
