@@ -1,0 +1,9 @@
+plugin.description: Check torrent status and tags on a timer, then move, link, copy, or relabel. A rule can require several tags at once.
+plugin.author: TagShift
+plugin.version: 1.0.0
+plugin.runlevel: 10
+rtorrent.remote: error
+rtorrent.external.error: php
+rtorrent.php.error: scan.php,conf.php,tagshift.php,logic.php
+plugin.help: README.md
+rtorrent.version: 0.9.6

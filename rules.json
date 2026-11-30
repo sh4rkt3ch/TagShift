@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "enabled": true,
+  "interval": 60,
+  "rules": [
+    {
+      "id": "r-4k",
+      "name": "4K films",
+      "enabled": true,
+      "statuses": [
+        "finished"
+      ],
+      "tags": [
+        "movies",
+        "4k"
+      ],
+      "tagMode": "all",
+      "excludeTags": [],
+      "nameContains": "",
+      "trackerContains": "",
+      "minRatio": null,
+      "maxRatio": null,
+      "minSeedHours": null,
+      "operation": "move",
+      "pathTemplate": "/media/movies/4k",
+      "setLabel": "",
+      "addTags": [],
+      "removeTags": [],
+      "stopAfter": false,
+      "onlyOnce": true,
+      "stopRules": true
+    },
+    {
+      "id": "r-series",
+      "name": "Series shelf",
+      "enabled": true,
+      "statuses": [
+        "finished",
+        "seeding"
+      ],
+      "tags": [
+        "tv",
+        "anime"
+      ],
+      "tagMode": "any",
+      "excludeTags": [
+        "trash"
+      ],
+      "nameContains": "",
+      "trackerContains": "",
+      "minRatio": null,
+      "maxRatio": null,
+      "minSeedHours": null,
+      "operation": "hardlink",
+      "pathTemplate": "/media/series/{tag:tv|anime}",
+      "setLabel": "",
+      "addTags": [],
+      "removeTags": [],
+      "stopAfter": false,
+      "onlyOnce": true,
+      "stopRules": true
+    },
+    {
+      "id": "r-music",
+      "name": "Music, ratio met",
+      "enabled": true,
+      "statuses": [
+        "seeding"
+      ],
+      "tags": [
+        "music",
+        "flac"
+      ],
+      "tagMode": "all",
+      "excludeTags": [],
+      "nameContains": "",
+      "trackerContains": "",
+      "minRatio": 2,
+      "maxRatio": null,
+      "minSeedHours": null,
+      "operation": "move",
+      "pathTemplate": "/media/music/{name}",
+      "setLabel": "",
+      "addTags": [
+        "archive"
+      ],
+      "removeTags": [],
+      "stopAfter": true,
+      "onlyOnce": true,
+      "stopRules": true
+    },
+    {
+      "id": "r-books",
+      "name": "Books",
+      "enabled": true,
+      "statuses": [
+        "finished"
+      ],
+      "tags": [
+        "books"
+      ],
+      "tagMode": "all",
+      "excludeTags": [],
+      "nameContains": "",
+      "trackerContains": "",
+      "minRatio": null,
+      "maxRatio": null,
+      "minSeedHours": null,
+      "operation": "move",
+      "pathTemplate": "/media/books",
+      "setLabel": "",
+      "addTags": [],
+      "removeTags": [],
+      "stopAfter": false,
+      "onlyOnce": true,
+      "stopRules": true
+    },
+    {
+      "id": "r-review",
+      "name": "Needs a look",
+      "enabled": true,
+      "statuses": [
+        "error"
+      ],
+      "tags": [],
+      "tagMode": "all",
+      "excludeTags": [],
+      "nameContains": "",
+      "trackerContains": "",
+      "minRatio": null,
+      "maxRatio": null,
+      "minSeedHours": null,
+      "operation": "label",
+      "pathTemplate": "",
+      "setLabel": "",
+      "addTags": [
+        "review"
+      ],
+      "removeTags": [],
+      "stopAfter": false,
+      "onlyOnce": true,
+      "stopRules": true
+    },
+    {
+      "id": "r-trash",
+      "name": "High-ratio junk",
+      "enabled": true,
+      "statuses": [
+        "finished"
+      ],
+      "tags": [
+        "trash"
+      ],
+      "tagMode": "all",
+      "excludeTags": [],
+      "nameContains": "",
+      "trackerContains": "",
+      "minRatio": 2,
+      "maxRatio": null,
+      "minSeedHours": 24,
+      "operation": "move",
+      "pathTemplate": "/media/recycle",
+      "setLabel": "",
+      "addTags": [],
+      "removeTags": [
+        "movies"
+      ],
+      "stopAfter": true,
+      "onlyOnce": true,
+      "stopRules": true
+    }
+  ]
+}
