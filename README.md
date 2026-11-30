@@ -1,4 +1,4 @@
-# TagShift by sh4rkt3ch - ***** USE OF THIS PLUGIN IS AT YOUR OWN RISK *****
+# TagShift ***** USE OF THIS PLUGIN IS AT YOUR OWN RISK *****
 
 ruTorrent plugin that checks the torrent list on a timer and moves, copies, hardlinks, symlinks, or relabels a torrent when its **status** and **tags** match a rule.
 
