@@ -144,6 +144,8 @@ function tagshift_multicall($withExtras)
         getCmd("d.ratio="),
         getCmd("d.size_bytes="),
         getCmd("d.base_filename="),
+        getCmd("d.is_multi_file="),
+        getCmd("d.directory="),
     );
     if ($withExtras) {
         $fields[] = getCmd("d.timestamp.finished=");
@@ -193,35 +195,92 @@ function tagshift_apply($row, $rule, $verdict, &$lines)
     if ($op !== "label") {
         $src = $row["path"];
         $dest = $verdict["destination"];
-        if ($src === "" || !file_exists($src)) {
-            $lines[] = $rule["name"] . ': missing files for "' . $row["name"] . '"';
-            return false;
-        }
-        $placed = false;
-        if (file_exists($dest)) {
-            $lines[] = $rule["name"] . ': destination already exists, left "' . $row["name"] . '" at ' . $src;
-        } elseif ($op === "move") {
-            if (!tagshift_rpc(array(new rXMLRPCCommand("d.stop", $hash), new rXMLRPCCommand("d.close", $hash)))) {
-                $lines[] = $rule["name"] . ': could not close "' . $row["name"] . '"';
-                return false;
-            }
-            if (!tagshift_move_path($src, $dest)) {
-                $lines[] = $rule["name"] . ': move failed for "' . $row["name"] . '"';
-                if ($wasActive) {
-                    tagshift_rpc(array(new rXMLRPCCommand("d.start", $hash)));
+        $single = tagshift_is_single($row);
+        if ($single) {
+            $dir = rtrim($dest, "/");
+            $fileDest = $dir . "/" . tagshift_file_name($row);
+            if ($src === "" || !file_exists($src)) {
+                if (is_file($fileDest)) {
+                    $src = $fileDest;
+                } else {
+                    $lines[] = $rule["name"] . ': missing files for "' . $row["name"] . '"';
+                    return false;
                 }
-                return false;
             }
-            $parent = dirname($dest);
-            $commands[] = new rXMLRPCCommand("d.directory.set", array($hash, $parent));
-            $commands[] = new rXMLRPCCommand("d.directory_base.set", array($hash, $dest));
-            $placed = true;
+            $placed = false;
+            if ($op === "move") {
+                if (!is_dir($dir) && !mkdir($dir, 0775, true)) {
+                    $lines[] = $rule["name"] . ': could not create "' . $dir . '"';
+                    return false;
+                }
+                if (!tagshift_same_path($src, $fileDest)) {
+                    if (file_exists($fileDest)) {
+                        $lines[] = $rule["name"] . ': destination already exists, left "' . $row["name"] . '" at ' . $src;
+                        return false;
+                    }
+                    if (!tagshift_rpc(array(new rXMLRPCCommand("d.stop", $hash), new rXMLRPCCommand("d.close", $hash)))) {
+                        $lines[] = $rule["name"] . ': could not close "' . $row["name"] . '"';
+                        return false;
+                    }
+                    if (!tagshift_move_path($src, $fileDest)) {
+                        $lines[] = $rule["name"] . ': move failed for "' . $row["name"] . '"';
+                        if ($wasActive) {
+                            tagshift_rpc(array(new rXMLRPCCommand("d.start", $hash)));
+                        }
+                        return false;
+                    }
+                } elseif (!tagshift_rpc(array(new rXMLRPCCommand("d.stop", $hash), new rXMLRPCCommand("d.close", $hash)))) {
+                    $lines[] = $rule["name"] . ': could not close "' . $row["name"] . '"';
+                    return false;
+                }
+                // Single-file: both directory commands are the folder.
+                // rTorrent adds the filename. Putting the filename here
+                // makes it look for file/file and seeding stops.
+                $commands[] = new rXMLRPCCommand("d.directory.set", array($hash, $dir));
+                $commands[] = new rXMLRPCCommand("d.directory_base.set", array($hash, $dir));
+                $placed = true;
+            } else {
+                if (file_exists($fileDest)) {
+                    $lines[] = $rule["name"] . ': destination already exists, left "' . $row["name"] . '" at ' . $src;
+                    return false;
+                }
+                if (!tagshift_copy_tree($src, $fileDest, $op)) {
+                    $lines[] = $rule["name"] . ': ' . $op . ' failed for "' . $row["name"] . '"';
+                    return false;
+                }
+                $placed = true;
+            }
         } else {
-            if (!tagshift_copy_tree($src, $dest, $op)) {
-                $lines[] = $rule["name"] . ': ' . $op . ' failed for "' . $row["name"] . '"';
+            if ($src === "" || !file_exists($src)) {
+                $lines[] = $rule["name"] . ': missing files for "' . $row["name"] . '"';
                 return false;
             }
-            $placed = true;
+            $placed = false;
+            if (file_exists($dest)) {
+                $lines[] = $rule["name"] . ': destination already exists, left "' . $row["name"] . '" at ' . $src;
+            } elseif ($op === "move") {
+                if (!tagshift_rpc(array(new rXMLRPCCommand("d.stop", $hash), new rXMLRPCCommand("d.close", $hash)))) {
+                    $lines[] = $rule["name"] . ': could not close "' . $row["name"] . '"';
+                    return false;
+                }
+                if (!tagshift_move_path($src, $dest)) {
+                    $lines[] = $rule["name"] . ': move failed for "' . $row["name"] . '"';
+                    if ($wasActive) {
+                        tagshift_rpc(array(new rXMLRPCCommand("d.start", $hash)));
+                    }
+                    return false;
+                }
+                $parent = dirname($dest);
+                $commands[] = new rXMLRPCCommand("d.directory.set", array($hash, $parent));
+                $commands[] = new rXMLRPCCommand("d.directory_base.set", array($hash, $dest));
+                $placed = true;
+            } else {
+                if (!tagshift_copy_tree($src, $dest, $op)) {
+                    $lines[] = $rule["name"] . ': ' . $op . ' failed for "' . $row["name"] . '"';
+                    return false;
+                }
+                $placed = true;
+            }
         }
     } else {
         $placed = true;
@@ -297,8 +356,8 @@ function tagshift_run()
             $acted = 0;
             $now = time();
             for ($i = 0; $i + $width <= count($vals); $i += $width) {
-                $finishedAt = ($extras) ? (int) $vals[$i + 12] : 0;
-                $doneRaw = ($extras) ? (string) $vals[$i + 13] : "";
+                $finishedAt = ($extras) ? (int) $vals[$i + 14] : 0;
+                $doneRaw = ($extras) ? (string) $vals[$i + 15] : "";
                 $doneIds = array();
                 foreach (explode(",", $doneRaw) as $part) {
                     $part = trim($part);
@@ -321,6 +380,8 @@ function tagshift_run()
                     "tracker" => "",
                     "linkPath" => "",
                     "doneRuleIds" => $doneIds,
+                    "multi" => ((int) $vals[$i + 12]) === 1,
+                    "directory" => (string) $vals[$i + 13],
                 );
                 $row["status"] = tagshift_status_of($row);
                 if ($needTracker) {
@@ -354,7 +415,13 @@ function tagshift_run()
                         $row["tags"] = $verdict["tags"];
                         $row["status"] = $verdict["status"];
                         if ($rule["operation"] === "move") {
-                            $row["path"] = $verdict["destination"];
+                            if (tagshift_is_single($before)) {
+                                $row["path"] = rtrim($verdict["destination"], "/") . "/" . tagshift_file_name($before);
+                                $row["directory"] = $verdict["destination"];
+                            } else {
+                                $row["path"] = $verdict["destination"];
+                                $row["directory"] = dirname($verdict["destination"]);
+                            }
                             $row["linkPath"] = "";
                         } elseif ($rule["operation"] !== "label") {
                             $row["linkPath"] = $verdict["destination"];

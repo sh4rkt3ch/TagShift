@@ -120,11 +120,64 @@ function tagshift_path_allowed($path, $prefix)
     return $norm === $prefix || strpos($norm, $prefix . '/') === 0;
 }
 
+function tagshift_is_single($torrent)
+{
+    if (isset($torrent['multi'])) {
+        return empty($torrent['multi']);
+    }
+    $path = isset($torrent['path']) ? (string) $torrent['path'] : '';
+    return $path !== '' && is_file($path);
+}
+
+function tagshift_file_name($torrent)
+{
+    $bits = array_values(array_filter(explode('/', isset($torrent['path']) ? (string) $torrent['path'] : ''), 'strlen'));
+    if (count($bits)) {
+        return $bits[count($bits) - 1];
+    }
+    return tagshift_safe_segment(isset($torrent['name']) ? $torrent['name'] : 'download');
+}
+
+function tagshift_same_place($torrent, $destination)
+{
+    if (tagshift_is_single($torrent)) {
+        return tagshift_same_path(dirname((string) $torrent['path']), $destination);
+    }
+    return tagshift_same_path($destination, $torrent['path']);
+}
+
+function tagshift_single_directory_wrong($torrent, $rule)
+{
+    if ($rule['operation'] !== 'move' || !tagshift_is_single($torrent)) {
+        return false;
+    }
+    $destination = rtrim(tagshift_destination($rule, $torrent), '/');
+    $path = rtrim((string) $torrent['path'], '/');
+    $dir = isset($torrent['directory']) ? rtrim((string) $torrent['directory'], '/') : '';
+    $file = tagshift_file_name($torrent);
+    $fileDest = $destination . '/' . $file;
+    if (tagshift_same_path(dirname($path), $destination)) {
+        return $dir !== '' && !tagshift_same_path($dir, $destination);
+    }
+    // A previous move stored the filename as the directory, so rTorrent
+    // looks for file/file and the real file is one level up.
+    if ($file !== '' && tagshift_same_path($path, $fileDest . '/' . $file)) {
+        return true;
+    }
+    return $dir !== '' && tagshift_same_path($dir, $fileDest);
+}
+
 function tagshift_destination($rule, $torrent)
 {
     $rendered = preg_replace('#/{2,}#', '/', tagshift_render(trim($rule['pathTemplate']), $torrent, 'path'));
     if (strpos($rule['pathTemplate'], '{name}') !== false) {
         return $rendered;
+    }
+    // A single file already lives inside the download directory. rTorrent
+    // appends the filename itself, so the destination is the directory.
+    // Appending it here makes rTorrent look for file/file and seeding stops.
+    if (tagshift_is_single($torrent)) {
+        return rtrim($rendered, '/');
     }
     $bits = array_values(array_filter(explode('/', isset($torrent['path']) ? $torrent['path'] : ''), 'strlen'));
     $base = count($bits) ? $bits[count($bits) - 1] : tagshift_safe_segment($torrent['name']);
@@ -241,7 +294,7 @@ function tagshift_judge($torrent, $rule, $prefix)
         return array('kind' => 'no');
     }
     $done = isset($torrent['doneRuleIds']) ? $torrent['doneRuleIds'] : array();
-    if (!empty($rule['onlyOnce']) && in_array($rule['id'], $done, true)) {
+    if (!empty($rule['onlyOnce']) && in_array($rule['id'], $done, true) && !tagshift_single_directory_wrong($torrent, $rule)) {
         return array('kind' => 'no');
     }
     if (count($rule['statuses']) && !in_array($torrent['status'], $rule['statuses'], true)) {
@@ -295,12 +348,14 @@ function tagshift_judge($torrent, $rule, $prefix)
             'reason' => $rule['name'] . ': refused "' . $destination . '". Paths must be absolute, stay under the prefix, and cannot contain ..',
         );
     }
-    if ($rule['operation'] === 'move' && tagshift_same_path($destination, $torrent['path'])) {
-        return array(
-            'kind' => 'skip',
-            'remember' => true,
-            'reason' => $rule['name'] . ': "' . $torrent['name'] . '" is already at ' . $destination,
-        );
+    if ($rule['operation'] === 'move' && tagshift_same_place($torrent, $destination)) {
+        if (!tagshift_single_directory_wrong($torrent, $rule)) {
+            return array(
+                'kind' => 'skip',
+                'remember' => true,
+                'reason' => $rule['name'] . ': "' . $torrent['name'] . '" is already at ' . $destination,
+            );
+        }
     }
     if ($rule['operation'] !== 'move' && !empty($torrent['linkPath']) && tagshift_same_path($torrent['linkPath'], $destination)) {
         return array(
@@ -312,7 +367,11 @@ function tagshift_judge($torrent, $rule, $prefix)
     $verbs = array('copy' => 'Copy', 'hardlink' => 'Hardlink', 'softlink' => 'Symlink', 'move' => 'Move');
     $verb = isset($verbs[$rule['operation']]) ? $verbs[$rule['operation']] : 'Move';
     if ($rule['operation'] === 'move') {
-        $detail = 'Move "' . $torrent['name'] . '" → ' . $destination . (!empty($rule['stopAfter']) ? ' and stop' : '') . '.' . $mark;
+        if (tagshift_is_single($torrent)) {
+            $detail = 'Move "' . $torrent['name'] . '" into ' . $destination . ' (single file; rTorrent directory stays the folder).' . (!empty($rule['stopAfter']) ? ' Stop.' : '') . $mark;
+        } else {
+            $detail = 'Move "' . $torrent['name'] . '" → ' . $destination . (!empty($rule['stopAfter']) ? ' and stop' : '') . '.' . $mark;
+        }
     } else {
         $detail = $verb . ' "' . $torrent['name'] . '" → ' . $destination . '. rTorrent keeps ' . $torrent['path'] . '.' . (!empty($rule['stopAfter']) ? ' Stop.' : '') . $mark;
     }
