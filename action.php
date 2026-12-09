@@ -1,5 +1,7 @@
 <?php
 
+require_once(dirname(__FILE__) . "/../../php/utility/json.php");
+require_once(dirname(__FILE__) . "/../../php/cache.php");
 require_once(dirname(__FILE__) . "/tagshift.php");
 
 function tagshift_input_pairs($raw)
@@ -48,25 +50,25 @@ if ($action === "settagshift") {
         }
     }
     if (strlen($rulesRaw) > 100000) {
-        CachedEcho::send("noty(" . json_encode("TagShift: rules are too large") . ",'error');", "application/javascript");
+        CachedEcho::send("noty(" . tagshift_json("TagShift: rules are too large") . ",'error');", "application/javascript");
         exit;
     }
     $decoded = json_decode($rulesRaw, true);
     if (!is_array($decoded)) {
-        CachedEcho::send("noty(" . json_encode("TagShift: rules are not valid JSON") . ",'error');", "application/javascript");
+        CachedEcho::send("noty(" . tagshift_json("TagShift: rules are not valid JSON") . ",'error');", "application/javascript");
         exit;
     }
     $rules = tagshift_decode_rules($decoded);
-    $obj = new rTagShift();
+    $obj = rTagShift::load();
     $obj->enabled = $enabled;
     $obj->interval = max(15, min(86400, $interval));
     $obj->rules = $rules;
     if (!$obj->store()) {
-        CachedEcho::send("noty(" . json_encode("TagShift could not write its settings file. Check that the ruTorrent settings directory is writable.") . ",'error');", "application/javascript");
+        CachedEcho::send("noty(" . tagshift_json("TagShift could not write its settings file. Check that the ruTorrent settings directory is writable.") . ",'error');", "application/javascript");
         exit;
     }
     $ok = $obj->setHandlers();
-    $js = "theWebUI.tagshift=" . json_encode(array(
+    $js = "theWebUI.tagshift=" . tagshift_json(array(
         "enabled" => $obj->enabled ? 1 : 0,
         "interval" => $obj->interval,
         "rules" => $obj->rules,
@@ -74,10 +76,10 @@ if ($action === "settagshift") {
         "scheduleError" => $obj->scheduleError,
     )) . ";";
     if ($ok) {
-        $js .= "noty(" . json_encode("TagShift settings saved.") . ",'success');";
+        $js .= "noty(" . tagshift_json("TagShift settings saved.") . ",'success');";
     } else {
         $why = $obj->scheduleError !== "" ? $obj->scheduleError : "rTorrent did not accept the schedule.";
-        $js .= "noty(" . json_encode("TagShift settings saved, but the schedule did not register. " . $why) . ",'error');";
+        $js .= "noty(" . tagshift_json("TagShift settings saved, but the schedule did not register. " . $why) . ",'error');";
     }
     CachedEcho::send($js, "application/javascript");
     exit;
@@ -86,6 +88,6 @@ if ($action === "settagshift") {
 if ($action === "tagshiftrun") {
     @set_time_limit(0);
     $lines = tagshift_run();
-    CachedEcho::send(json_encode(array("ok" => true, "lines" => $lines)), "application/json");
+    CachedEcho::send(tagshift_json(array("ok" => true, "lines" => $lines)), "application/json");
     exit;
 }

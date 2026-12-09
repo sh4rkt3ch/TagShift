@@ -2,7 +2,7 @@
 
 ruTorrent plugin that checks the torrent list on a timer and moves, copies, hardlinks, symlinks, or relabels a torrent when its **status** and **tags** match a rule.
 
-AutoTools runs once, when a download finishes, through a single label regular expression, into one directory. TagShift keeps checking. One rule can require several tags at the same time (`movies` and `4k`), any one of a set (`tv` or `anime`), or an exact set. Later rules see tags and paths the earlier rules just changed, unless the rule says to stop.
+AutoTools AutoMove runs once, when a download finishes, through a single label regular expression, into one directory. TagShift keeps checking. One rule can require several tags at the same time (`movies` and `4k`), any one of a set (`tv` or `anime`), or an exact set. Later rules see tags and paths the earlier rules just changed, unless the rule says to stop.
 
 ## Tags
 
@@ -19,7 +19,7 @@ Set it in the label field, or let a rule write it. The same list is what the nex
 1. Unzip so the folder lands at `ruTorrent/plugins/tagshift/`.
 2. Reload the WebUI once. That registers the rTorrent schedule. The same thing happens every time you open ruTorrent.
 3. Settings → TagShift. Leave **Enable scheduled checks** on and click OK.
-4. If AutoTools would also move these torrents, turn AutoMove off. The two plugins do not coordinate.
+4. If AutoTools AutoMove would also move these torrents, turn AutoMove off. The two plugins do not coordinate.
 
 The rules shipped in `rules.json` are used until you click OK. After that, ruTorrent stores them in `tagshift.dat` under the settings directory (`share/settings/` or `share/users/<user>/settings/`). Delete that file to go back to `rules.json`.
 

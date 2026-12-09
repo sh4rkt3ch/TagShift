@@ -3,6 +3,8 @@
 require_once(dirname(__FILE__) . "/logic.php");
 
 if (!defined("TAGSHIFT_LOGIC_ONLY")) {
+    require_once(dirname(__FILE__) . "/../../php/cache.php");
+    require_once(dirname(__FILE__) . "/../../php/utility/json.php");
     require_once(dirname(__FILE__) . "/../../php/settings.php");
     if (!isset($tagshift_interval)) {
         eval(FileUtil::getPluginConf("tagshift"));
@@ -50,22 +52,29 @@ class rTagShift
     public $rules = array();
     public $scheduleError = "";
 
+    // One object and one rCache for this process. A second instance of the
+    // same cache key does not share the load stamp, so a later store can
+    // miss the copy the browser already saved.
+    private static $instance = null;
+    private static $cache = null;
+
     public static function load()
     {
+        if (self::$instance instanceof self && self::$cache instanceof rCache) {
+            return self::$instance;
+        }
         $bundle = tagshift_read_bundle();
+        self::$cache = new rCache();
         $obj = new self();
         $obj->enabled = $bundle["enabled"];
         $obj->interval = $bundle["interval"];
         $obj->rules = $bundle["rules"];
-        if (class_exists("rCache")) {
-            $cache = new rCache();
-            $loaded = $cache->get($obj);
-            if ($loaded && !($obj instanceof self)) {
-                $obj = new self();
-                $obj->enabled = $bundle["enabled"];
-                $obj->interval = $bundle["interval"];
-                $obj->rules = $bundle["rules"];
-            }
+        $loaded = self::$cache->get($obj);
+        if ($loaded && !($obj instanceof self)) {
+            $obj = new self();
+            $obj->enabled = $bundle["enabled"];
+            $obj->interval = $bundle["interval"];
+            $obj->rules = $bundle["rules"];
         }
         if (!is_array($obj->rules)) {
             $obj->rules = array();
@@ -73,13 +82,17 @@ class rTagShift
         $obj->rules = tagshift_sanitize_rules($obj->rules);
         $obj->interval = max(15, min(86400, (int) $obj->interval));
         $obj->enabled = tagshift_as_bool($obj->enabled, true);
-        return $obj;
+        self::$instance = $obj;
+        return self::$instance;
     }
 
     public function store()
     {
-        $cache = new rCache();
-        return $cache->set($this);
+        if (!(self::$cache instanceof rCache)) {
+            self::$cache = new rCache();
+        }
+        self::$instance = $this;
+        return self::$cache->set($this);
     }
 
     public function setHandlers()
@@ -127,6 +140,12 @@ class rTagShift
             return false;
         }
     }
+}
+
+function tagshift_json($value)
+{
+    $encoded = JSON::safeEncode($value);
+    return ($encoded === false) ? "null" : $encoded;
 }
 
 function tagshift_multicall($withExtras)
