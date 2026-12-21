@@ -55,7 +55,12 @@ if (plugin.canChangeOptions()) {
     theWebUI.tagshiftRun = function () {
         var out = $$("tagshift_run_out");
         if (out) out.textContent = "Sweeping…";
-        fetch(plugin.path + "action.php?action=tagshiftrun", { credentials: "same-origin" })
+        fetch(fetchURL(plugin.path + "action.php"), {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: "action=tagshiftrun"
+        })
             .then(function (response) { return response.json(); })
             .then(function (data) {
                 var lines = data && data.lines ? data.lines : [];

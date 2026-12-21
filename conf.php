@@ -7,6 +7,7 @@ $tagshift_interval = 60;
 // Append sweep lines to the PHP error log.
 $tagshift_debug = false;
 
-// Leave empty to allow any absolute path the rTorrent user can write.
-// Set to a directory (for example /media) to refuse destinations outside it.
+// Empty uses ruTorrent's $topDirectory. Set a directory to refuse
+// destinations outside it. A symlink that resolves outside that directory
+// is refused as well.
 $tagshift_path_prefix = "";

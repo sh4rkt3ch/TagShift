@@ -23,7 +23,7 @@ if (!isset($tagshift_path_prefix)) {
 
 function tagshift_read_bundle()
 {
-    $fallback = array("enabled" => true, "interval" => (int) $GLOBALS["tagshift_interval"], "rules" => array());
+    $fallback = ["enabled" => true, "interval" => (int) $GLOBALS["tagshift_interval"], "rules" => []];
     $path = dirname(__FILE__) . "/rules.json";
     if (!is_readable($path)) {
         return $fallback;
@@ -32,16 +32,16 @@ function tagshift_read_bundle()
     if (!is_array($data)) {
         return $fallback;
     }
-    $rules = array();
+    $rules = [];
     if (isset($data["rules"]) && is_array($data["rules"])) {
         $rules = $data["rules"];
     }
     $interval = isset($data["interval"]) ? (int) $data["interval"] : $fallback["interval"];
-    return array(
+    return [
         "enabled" => !array_key_exists("enabled", $data) || tagshift_as_bool($data["enabled"], true),
         "interval" => $interval,
         "rules" => tagshift_sanitize_rules($rules),
-    );
+    ];
 }
 
 class rTagShift
@@ -49,7 +49,7 @@ class rTagShift
     public $hash = "tagshift.dat";
     public $enabled = true;
     public $interval = 60;
-    public $rules = array();
+    public $rules = [];
     public $scheduleError = "";
 
     // One object and one rCache for this process. A second instance of the
@@ -77,7 +77,7 @@ class rTagShift
             $obj->rules = $bundle["rules"];
         }
         if (!is_array($obj->rules)) {
-            $obj->rules = array();
+            $obj->rules = [];
         }
         $obj->rules = tagshift_sanitize_rules($obj->rules);
         $obj->interval = max(15, min(86400, (int) $obj->interval));
@@ -142,6 +142,11 @@ class rTagShift
     }
 }
 
+function tagshift_js($value)
+{
+    return JSON::jsValue($value);
+}
+
 function tagshift_json($value)
 {
     $encoded = JSON::safeEncode($value);
@@ -150,7 +155,7 @@ function tagshift_json($value)
 
 function tagshift_multicall($withExtras)
 {
-    $fields = array(
+    $fields = [
         getCmd("d.hash="),
         getCmd("d.name="),
         getCmd("d.base_path="),
@@ -165,34 +170,81 @@ function tagshift_multicall($withExtras)
         getCmd("d.base_filename="),
         getCmd("d.is_multi_file="),
         getCmd("d.directory="),
-    );
+    ];
     if ($withExtras) {
         $fields[] = getCmd("d.timestamp.finished=");
         $fields[] = getCmd("d.custom=") . "tagshift_done";
     }
-    $req = new rXMLRPCRequest(new rXMLRPCCommand("d.multicall2", array_merge(array("", "default"), $fields)));
+    $req = new rXMLRPCRequest(new rXMLRPCCommand("d.multicall2", array_merge(["", "default"], $fields)));
     if ($req->success()) {
-        return array($req->val, count($fields), $withExtras);
+        return [$req->val, count($fields), $withExtras];
     }
-    $req = new rXMLRPCRequest(new rXMLRPCCommand("d.multicall", array_merge(array("default"), $fields)));
+    $req = new rXMLRPCRequest(new rXMLRPCCommand("d.multicall", array_merge(["default"], $fields)));
     if ($req->success()) {
-        return array($req->val, count($fields), $withExtras);
+        return [$req->val, count($fields), $withExtras];
     }
     return null;
 }
 
 function tagshift_tracker_blob($hash)
 {
-    $req = new rXMLRPCRequest(new rXMLRPCCommand("t.multicall", array($hash, "", getCmd("t.url="))));
+    $req = new rXMLRPCRequest(new rXMLRPCCommand("t.multicall", [$hash, "", getCmd("t.url=")]));
     if (!$req->success() || !is_array($req->val)) {
         return "";
     }
-    $hosts = array();
+    $hosts = [];
     foreach ($req->val as $url) {
         $host = parse_url($url, PHP_URL_HOST);
         $hosts[] = $host ? $host : $url;
     }
     return implode(" ", $hosts);
+}
+
+function tagshift_rpc_text($value)
+{
+    $value = (string) $value;
+    if (class_exists("rXMLRPCRequest") && method_exists("rXMLRPCRequest", "unescapeValue")) {
+        $value = rXMLRPCRequest::unescapeValue($value);
+    }
+    return $value;
+}
+
+function tagshift_label_text($value)
+{
+    return rawurldecode(tagshift_rpc_text($value));
+}
+
+function tagshift_label_store($tags)
+{
+    return rawurlencode(implode(", ", $tags));
+}
+
+function tagshift_point_torrent($hash, $directory, $directoryBase)
+{
+    return tagshift_rpc([
+        new rXMLRPCCommand("d.directory.set", [$hash, $directory]),
+        new rXMLRPCCommand("d.directory_base.set", [$hash, $directoryBase]),
+    ]);
+}
+
+function tagshift_disabled_by_ini()
+{
+    $enabled = null;
+    $files = [dirname(__FILE__) . "/../../conf/plugins.ini"];
+    if (class_exists("FileUtil")) {
+        $files[] = rtrim(FileUtil::getSettingsPath(), "/") . "/plugins.ini";
+    }
+    foreach ($files as $file) {
+        if (!is_readable($file)) {
+            continue;
+        }
+        $ini = @parse_ini_file($file, true, INI_SCANNER_RAW);
+        if (!is_array($ini) || !isset($ini["tagshift"]) || !is_array($ini["tagshift"]) || !array_key_exists("enabled", $ini["tagshift"])) {
+            continue;
+        }
+        $enabled = strtolower(trim((string) $ini["tagshift"]["enabled"]));
+    }
+    return $enabled === "no" || $enabled === "off" || $enabled === "false" || $enabled === "0" || $enabled === "";
 }
 
 function tagshift_rpc($commands)
@@ -204,108 +256,106 @@ function tagshift_rpc($commands)
     return $req->success();
 }
 
+function tagshift_finish_move($hash, $src, $dst, $directory, $directoryBase, $wasActive, $rule, $torrentName, &$lines)
+{
+    $parent = dirname($dst);
+    if (!tagshift_ensure_dir($parent) || !is_writable($parent)) {
+        $lines[] = $rule["name"] . ': could not create "' . $parent . '"';
+        return false;
+    }
+    if (file_exists($dst) && !tagshift_same_path($src, $dst)) {
+        $lines[] = $rule["name"] . ': destination already exists, left "' . $torrentName . '" at ' . $src;
+        return false;
+    }
+    $moving = !tagshift_same_path($src, $dst);
+    if (!tagshift_rpc([new rXMLRPCCommand("d.stop", $hash), new rXMLRPCCommand("d.close", $hash)])) {
+        $lines[] = $rule["name"] . ': could not close "' . $torrentName . '"';
+        return false;
+    }
+    $how = "same";
+    if ($moving) {
+        $how = tagshift_place_data($src, $dst);
+        if ($how === false) {
+            $lines[] = $rule["name"] . ': move failed for "' . $torrentName . '"';
+            if ($wasActive) {
+                tagshift_rpc([new rXMLRPCCommand("d.start", $hash)]);
+            }
+            return false;
+        }
+    }
+    if (!tagshift_point_torrent($hash, $directory, $directoryBase)) {
+        $lines[] = $rule["name"] . ': rTorrent rejected the new directory for "' . $torrentName . '"';
+        if ($wasActive && $how !== "renamed") {
+            tagshift_rpc([new rXMLRPCCommand("d.start", $hash)]);
+        }
+        return false;
+    }
+    if ($how === "copied" && !tagshift_delete_tree($src)) {
+        $lines[] = $rule["name"] . ': rTorrent is using the copy, but the original could not be fully removed';
+    }
+    return true;
+}
+
 function tagshift_apply($row, $rule, $verdict, &$lines)
 {
     $hash = $row["hash"];
     $op = $rule["operation"];
     $wasActive = !empty($row["is_active"]);
-    $commands = array();
+    $commands = [];
 
     if ($op !== "label") {
         $src = $row["path"];
         $dest = $verdict["destination"];
         $single = tagshift_is_single($row);
+        $target = $dest;
+        $directory = dirname($dest);
+        $directoryBase = $dest;
         if ($single) {
-            $dir = rtrim($dest, "/");
-            $fileDest = $dir . "/" . tagshift_file_name($row);
+            $directory = rtrim($dest, "/");
+            $directoryBase = $directory;
+            $target = $directory . "/" . tagshift_file_name($row);
             if ($src === "" || !file_exists($src)) {
-                if (is_file($fileDest)) {
-                    $src = $fileDest;
+                if (is_file($target)) {
+                    $src = $target;
                 } else {
                     $lines[] = $rule["name"] . ': missing files for "' . $row["name"] . '"';
                     return false;
                 }
             }
-            $placed = false;
-            if ($op === "move") {
-                if (!is_dir($dir) && !mkdir($dir, 0775, true)) {
-                    $lines[] = $rule["name"] . ': could not create "' . $dir . '"';
-                    return false;
-                }
-                if (!tagshift_same_path($src, $fileDest)) {
-                    if (file_exists($fileDest)) {
-                        $lines[] = $rule["name"] . ': destination already exists, left "' . $row["name"] . '" at ' . $src;
-                        return false;
-                    }
-                    if (!tagshift_rpc(array(new rXMLRPCCommand("d.stop", $hash), new rXMLRPCCommand("d.close", $hash)))) {
-                        $lines[] = $rule["name"] . ': could not close "' . $row["name"] . '"';
-                        return false;
-                    }
-                    if (!tagshift_move_path($src, $fileDest)) {
-                        $lines[] = $rule["name"] . ': move failed for "' . $row["name"] . '"';
-                        if ($wasActive) {
-                            tagshift_rpc(array(new rXMLRPCCommand("d.start", $hash)));
-                        }
-                        return false;
-                    }
-                } elseif (!tagshift_rpc(array(new rXMLRPCCommand("d.stop", $hash), new rXMLRPCCommand("d.close", $hash)))) {
-                    $lines[] = $rule["name"] . ': could not close "' . $row["name"] . '"';
-                    return false;
-                }
-                // Single-file: both directory commands are the folder.
-                // rTorrent adds the filename. Putting the filename here
-                // makes it look for file/file and seeding stops.
-                $commands[] = new rXMLRPCCommand("d.directory.set", array($hash, $dir));
-                $commands[] = new rXMLRPCCommand("d.directory_base.set", array($hash, $dir));
-                $placed = true;
-            } else {
-                if (file_exists($fileDest)) {
-                    $lines[] = $rule["name"] . ': destination already exists, left "' . $row["name"] . '" at ' . $src;
-                    return false;
-                }
-                if (!tagshift_copy_tree($src, $fileDest, $op)) {
-                    $lines[] = $rule["name"] . ': ' . $op . ' failed for "' . $row["name"] . '"';
-                    return false;
-                }
-                $placed = true;
-            }
-        } else {
-            if ($src === "" || !file_exists($src)) {
-                $lines[] = $rule["name"] . ': missing files for "' . $row["name"] . '"';
+        } elseif ($src === "" || !file_exists($src)) {
+            $lines[] = $rule["name"] . ': missing files for "' . $row["name"] . '"';
+            return false;
+        }
+        if ($op === "move") {
+            if (!tagshift_finish_move($hash, $src, $target, $directory, $directoryBase, $wasActive, $rule, $row["name"], $lines)) {
                 return false;
             }
-            $placed = false;
-            if (file_exists($dest)) {
-                $lines[] = $rule["name"] . ': destination already exists, left "' . $row["name"] . '" at ' . $src;
-            } elseif ($op === "move") {
-                if (!tagshift_rpc(array(new rXMLRPCCommand("d.stop", $hash), new rXMLRPCCommand("d.close", $hash)))) {
-                    $lines[] = $rule["name"] . ': could not close "' . $row["name"] . '"';
-                    return false;
-                }
-                if (!tagshift_move_path($src, $dest)) {
-                    $lines[] = $rule["name"] . ': move failed for "' . $row["name"] . '"';
-                    if ($wasActive) {
-                        tagshift_rpc(array(new rXMLRPCCommand("d.start", $hash)));
-                    }
-                    return false;
-                }
-                $parent = dirname($dest);
-                $commands[] = new rXMLRPCCommand("d.directory.set", array($hash, $parent));
-                $commands[] = new rXMLRPCCommand("d.directory_base.set", array($hash, $dest));
-                $placed = true;
-            } else {
-                if (!tagshift_copy_tree($src, $dest, $op)) {
-                    $lines[] = $rule["name"] . ': ' . $op . ' failed for "' . $row["name"] . '"';
-                    return false;
-                }
-                $placed = true;
+            $placed = true;
+        } else {
+            $parent = dirname($target);
+            if (!tagshift_ensure_dir($parent) || !is_writable($parent)) {
+                $lines[] = $rule["name"] . ': could not create "' . $parent . '"';
+                return false;
             }
+            if (file_exists($target)) {
+                $lines[] = $rule["name"] . ': destination already exists, left "' . $row["name"] . '" at ' . $src;
+                return false;
+            }
+            $fellBack = false;
+            if (!tagshift_copy_tree($src, $target, $op, $fellBack)) {
+                $lines[] = $rule["name"] . ': ' . $op . ' failed for "' . $row["name"] . '"';
+                return false;
+            }
+            if ($fellBack) {
+                $lines[] = $rule["name"] . ': hardlink failed, copied "' . $row["name"] . '" instead';
+            }
+            $placed = true;
         }
     } else {
         $placed = true;
     }
 
-    $commands[] = new rXMLRPCCommand("d.custom1.set", array($hash, implode(", ", $verdict["tags"])));
+    $commands[] = new rXMLRPCCommand("d.custom1.set", [$hash, tagshift_label_store($verdict["tags"])]);
     if (!empty($rule["onlyOnce"])) {
         $done = $row["doneRuleIds"];
         $done[] = $rule["id"];
@@ -313,7 +363,7 @@ function tagshift_apply($row, $rule, $verdict, &$lines)
         if (strlen(implode(",", $done)) > 500) {
             $done = array_slice($done, -12);
         }
-        $commands[] = new rXMLRPCCommand("d.custom.set", array($hash, "tagshift_done", implode(",", $done)));
+        $commands[] = new rXMLRPCCommand("d.custom.set", [$hash, "tagshift_done", implode(",", $done)]);
     }
     if ($placed && $op === "move") {
         if (empty($rule["stopAfter"]) && $wasActive) {
@@ -344,10 +394,16 @@ function tagshift_run()
         if ($lock) {
             fclose($lock);
         }
-        return array("Another TagShift sweep is already running.");
+        return ["Another TagShift sweep is already running."];
     }
 
-    $lines = array();
+    $lines = [];
+    if (tagshift_disabled_by_ini()) {
+        $lines[] = "TagShift is disabled in plugins.ini.";
+        flock($lock, LOCK_UN);
+        fclose($lock);
+        return $lines;
+    }
     $plugin = rTagShift::load();
     if (!$plugin->enabled) {
         $lines[] = "TagShift is disabled.";
@@ -363,7 +419,7 @@ function tagshift_run()
         } else {
             list($vals, $width, $extras) = $pulled;
             if (!is_array($vals)) {
-                $vals = array();
+                $vals = [];
             }
             $needTracker = false;
             foreach ($plugin->rules as $rule) {
@@ -377,18 +433,18 @@ function tagshift_run()
             for ($i = 0; $i + $width <= count($vals); $i += $width) {
                 $finishedAt = ($extras) ? (int) $vals[$i + 14] : 0;
                 $doneRaw = ($extras) ? (string) $vals[$i + 15] : "";
-                $doneIds = array();
+                $doneIds = [];
                 foreach (explode(",", $doneRaw) as $part) {
                     $part = trim($part);
                     if ($part !== "") {
                         $doneIds[] = $part;
                     }
                 }
-                $row = array(
+                $row = [
                     "hash" => (string) $vals[$i],
-                    "name" => (string) $vals[$i + 1],
-                    "path" => (string) $vals[$i + 2],
-                    "tags" => tagshift_split_tags((string) $vals[$i + 3]),
+                    "name" => tagshift_rpc_text($vals[$i + 1]),
+                    "path" => tagshift_rpc_text($vals[$i + 2]),
+                    "tags" => tagshift_split_tags(tagshift_label_text($vals[$i + 3])),
                     "complete" => (int) $vals[$i + 4],
                     "is_open" => (int) $vals[$i + 5],
                     "is_active" => (int) $vals[$i + 6],
@@ -400,8 +456,8 @@ function tagshift_run()
                     "linkPath" => "",
                     "doneRuleIds" => $doneIds,
                     "multi" => ((int) $vals[$i + 12]) === 1,
-                    "directory" => (string) $vals[$i + 13],
-                );
+                    "directory" => tagshift_rpc_text($vals[$i + 13]),
+                ];
                 $row["status"] = tagshift_status_of($row);
                 if ($needTracker) {
                     $row["tracker"] = tagshift_tracker_blob($row["hash"]);
@@ -416,11 +472,11 @@ function tagshift_run()
                         if (!empty($verdict["remember"]) && !empty($rule["onlyOnce"])) {
                             if (!in_array($rule["id"], $row["doneRuleIds"], true)) {
                                 $row["doneRuleIds"][] = $rule["id"];
-                                tagshift_rpc(array(new rXMLRPCCommand("d.custom.set", array(
+                                tagshift_rpc([new rXMLRPCCommand("d.custom.set", [
                                     $row["hash"],
                                     "tagshift_done",
                                     implode(",", $row["doneRuleIds"]),
-                                ))));
+                                ])]);
                             }
                         }
                         if (!empty($rule["stopRules"])) {

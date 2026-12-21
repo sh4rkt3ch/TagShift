@@ -1,11 +1,9 @@
 <?php
 
-// Match order is the same as src/lib/engine.ts. Keep the two in step.
-
 function tagshift_split_tags($value)
 {
-    $seen = array();
-    $out = array();
+    $seen = [];
+    $out = [];
     foreach (preg_split('/[,;|]/', (string) $value) as $part) {
         $tag = trim($part);
         if ($tag === '') {
@@ -41,7 +39,7 @@ function tagshift_num_or_null($value)
 
 function tagshift_safe_segment($value)
 {
-    $cleaned = trim(preg_replace('/\s+/', ' ', str_replace(array('\\', '/', "\0"), ' ', (string) $value)));
+    $cleaned = trim(preg_replace('/\s+/', ' ', str_replace(['\\', '/', "\0"], ' ', (string) $value)));
     if ($cleaned === '' || $cleaned === '.' || $cleaned === '..') {
         return 'untitled';
     }
@@ -51,7 +49,7 @@ function tagshift_safe_segment($value)
 function tagshift_render($template, $torrent, $mode)
 {
     $name = isset($torrent['name']) ? $torrent['name'] : '';
-    $tags = (isset($torrent['tags']) && is_array($torrent['tags']) && count($torrent['tags'])) ? $torrent['tags'] : array('untagged');
+    $tags = (isset($torrent['tags']) && is_array($torrent['tags']) && count($torrent['tags'])) ? $torrent['tags'] : ['untagged'];
     $year = 'unknown';
     if (preg_match('/\b(?:19|20)\d{2}\b/', $name, $m)) {
         $year = $m[0];
@@ -60,7 +58,7 @@ function tagshift_render($template, $torrent, $mode)
         return $mode === 'path' ? tagshift_safe_segment($value) : $value;
     };
     $out = preg_replace_callback('/\{tag:([^}]+)\}/i', function ($match) use ($torrent, $seg) {
-        $opts = array();
+        $opts = [];
         foreach (explode('|', $match[1]) as $part) {
             $part = strtolower(trim($part));
             if ($part !== '') {
@@ -79,7 +77,7 @@ function tagshift_render($template, $torrent, $mode)
         }
         return $seg($hit);
     }, (string) $template);
-    $tokens = array(
+    $tokens = [
         '{name}' => $seg($name),
         '{label}' => $seg($tags[0]),
         '{status}' => isset($torrent['status']) ? $torrent['status'] : '',
@@ -90,7 +88,7 @@ function tagshift_render($template, $torrent, $mode)
             : implode(', ', $tags),
         '{tag}' => $seg($tags[0]),
         '{tracker}' => $seg(!empty($torrent['tracker']) ? $torrent['tracker'] : 'tracker'),
-    );
+    ];
     return strtr($out, $tokens);
 }
 
@@ -99,9 +97,9 @@ function tagshift_path_allowed($path, $prefix)
     if (!is_string($path) || strlen($path) < 2 || strlen($path) > 400 || $path[0] !== '/') {
         return false;
     }
-    $parts = array();
+    $parts = [];
     foreach (explode('/', $path) as $part) {
-        if ($part === '' ) {
+        if ($part === '') {
             continue;
         }
         if ($part === '..' || strpos($part, "\0") !== false) {
@@ -114,10 +112,40 @@ function tagshift_path_allowed($path, $prefix)
     }
     $prefix = rtrim((string) $prefix, '/');
     if ($prefix === '') {
+        global $topDirectory;
+        if (!empty($topDirectory)) {
+            $prefix = rtrim((string) $topDirectory, '/');
+        }
+    }
+    if ($prefix === '') {
         return true;
     }
     $norm = rtrim($path, '/');
-    return $norm === $prefix || strpos($norm, $prefix . '/') === 0;
+    if ($norm !== $prefix && strpos($norm, $prefix . '/') !== 0) {
+        return false;
+    }
+    $realPrefix = realpath($prefix);
+    if ($realPrefix === false) {
+        return false;
+    }
+    $realPrefix = rtrim($realPrefix, '/');
+    $probe = $norm;
+    while ($probe !== '' && $probe !== '/' && $probe !== '.') {
+        if (file_exists($probe) || is_link($probe)) {
+            $real = realpath($probe);
+            if ($real === false) {
+                return false;
+            }
+            $real = rtrim($real, '/');
+            return $real === $realPrefix || strpos($real, $realPrefix . '/') === 0;
+        }
+        $next = dirname($probe);
+        if ($next === $probe) {
+            break;
+        }
+        $probe = $next;
+    }
+    return false;
 }
 
 function tagshift_is_single($torrent)
@@ -189,11 +217,11 @@ function tagshift_next_tags($rule, $torrent)
     if (trim($rule['setLabel']) !== '') {
         return tagshift_split_tags(tagshift_render($rule['setLabel'], $torrent, 'label'));
     }
-    $remove = array();
+    $remove = [];
     foreach ($rule['removeTags'] as $tag) {
         $remove[strtolower($tag)] = true;
     }
-    $tags = array();
+    $tags = [];
     foreach ($torrent['tags'] as $tag) {
         if (!isset($remove[strtolower($tag)])) {
             $tags[] = $tag;
@@ -231,7 +259,7 @@ function tagshift_has_tag($tags, $wanted)
 
 function tagshift_tags_match($mode, $needed, $have)
 {
-    $want = array();
+    $want = [];
     foreach ($needed as $tag) {
         $tag = trim($tag);
         if ($tag !== '') {
@@ -291,38 +319,38 @@ function tagshift_same_path($a, $b)
 function tagshift_judge($torrent, $rule, $prefix)
 {
     if (empty($rule['enabled'])) {
-        return array('kind' => 'no');
+        return ['kind' => 'no'];
     }
-    $done = isset($torrent['doneRuleIds']) ? $torrent['doneRuleIds'] : array();
+    $done = isset($torrent['doneRuleIds']) ? $torrent['doneRuleIds'] : [];
     if (!empty($rule['onlyOnce']) && in_array($rule['id'], $done, true) && !tagshift_single_directory_wrong($torrent, $rule)) {
-        return array('kind' => 'no');
+        return ['kind' => 'no'];
     }
     if (count($rule['statuses']) && !in_array($torrent['status'], $rule['statuses'], true)) {
-        return array('kind' => 'no');
+        return ['kind' => 'no'];
     }
     if (!tagshift_tags_match($rule['tagMode'], $rule['tags'], $torrent['tags'])) {
-        return array('kind' => 'no');
+        return ['kind' => 'no'];
     }
     foreach ($rule['excludeTags'] as $tag) {
         if (tagshift_has_tag($torrent['tags'], $tag)) {
-            return array('kind' => 'no');
+            return ['kind' => 'no'];
         }
     }
     if (!tagshift_name_ok($rule['nameContains'], $torrent['name'])) {
-        return array('kind' => 'no');
+        return ['kind' => 'no'];
     }
     $trackerNeed = trim($rule['trackerContains']);
     if ($trackerNeed !== '' && stripos((string) $torrent['tracker'], $trackerNeed) === false) {
-        return array('kind' => 'no');
+        return ['kind' => 'no'];
     }
     if ($rule['minRatio'] !== null && (float) $torrent['ratio'] < (float) $rule['minRatio']) {
-        return array('kind' => 'no');
+        return ['kind' => 'no'];
     }
     if ($rule['maxRatio'] !== null && (float) $torrent['ratio'] > (float) $rule['maxRatio']) {
-        return array('kind' => 'no');
+        return ['kind' => 'no'];
     }
     if ($rule['minSeedHours'] !== null && (float) $torrent['seedHours'] < (float) $rule['minSeedHours']) {
-        return array('kind' => 'no');
+        return ['kind' => 'no'];
     }
 
     $tags = tagshift_next_tags($rule, $torrent);
@@ -331,40 +359,40 @@ function tagshift_judge($torrent, $rule, $prefix)
 
     if ($rule['operation'] === 'label') {
         $shown = count($tags) ? implode(', ', $tags) : '(no tags)';
-        return array(
+        return [
             'kind' => 'act',
             'destination' => null,
             'tags' => $tags,
             'status' => $status,
             'detail' => 'Relabel "' . $torrent['name'] . '" → ' . $shown . '.' . (!empty($rule['stopAfter']) ? ' Stop.' : '') . $mark,
-        );
+        ];
     }
 
     $destination = tagshift_destination($rule, $torrent);
     if (!tagshift_path_allowed($destination, $prefix)) {
-        return array(
+        return [
             'kind' => 'skip',
             'remember' => false,
             'reason' => $rule['name'] . ': refused "' . $destination . '". Paths must be absolute, stay under the prefix, and cannot contain ..',
-        );
+        ];
     }
     if ($rule['operation'] === 'move' && tagshift_same_place($torrent, $destination)) {
         if (!tagshift_single_directory_wrong($torrent, $rule)) {
-            return array(
+            return [
                 'kind' => 'skip',
                 'remember' => true,
                 'reason' => $rule['name'] . ': "' . $torrent['name'] . '" is already at ' . $destination,
-            );
+            ];
         }
     }
     if ($rule['operation'] !== 'move' && !empty($torrent['linkPath']) && tagshift_same_path($torrent['linkPath'], $destination)) {
-        return array(
+        return [
             'kind' => 'skip',
             'remember' => true,
             'reason' => $rule['name'] . ': "' . $torrent['name'] . '" is already linked at ' . $destination,
-        );
+        ];
     }
-    $verbs = array('copy' => 'Copy', 'hardlink' => 'Hardlink', 'softlink' => 'Symlink', 'move' => 'Move');
+    $verbs = ['copy' => 'Copy', 'hardlink' => 'Hardlink', 'softlink' => 'Symlink', 'move' => 'Move'];
     $verb = isset($verbs[$rule['operation']]) ? $verbs[$rule['operation']] : 'Move';
     if ($rule['operation'] === 'move') {
         if (tagshift_is_single($torrent)) {
@@ -375,13 +403,13 @@ function tagshift_judge($torrent, $rule, $prefix)
     } else {
         $detail = $verb . ' "' . $torrent['name'] . '" → ' . $destination . '. rTorrent keeps ' . $torrent['path'] . '.' . (!empty($rule['stopAfter']) ? ' Stop.' : '') . $mark;
     }
-    return array(
+    return [
         'kind' => 'act',
         'destination' => $destination,
         'tags' => $tags,
         'status' => $status,
         'detail' => $detail,
-    );
+    ];
 }
 
 function tagshift_as_bool($value, $fallback)
@@ -406,13 +434,13 @@ function tagshift_as_tags($value)
     if (is_string($value)) {
         return tagshift_split_tags($value);
     }
-    return array();
+    return [];
 }
 
 function tagshift_decode_rules($value)
 {
     if (!is_array($value)) {
-        return array();
+        return [];
     }
     // The settings box accepts either a rules array or a whole rules.json
     // object ({ "enabled", "interval", "rules": [ ... ] }).
@@ -425,15 +453,15 @@ function tagshift_decode_rules($value)
 function tagshift_sanitize_rules($value)
 {
     if (!is_array($value)) {
-        return array();
+        return [];
     }
-    $ops = array('move' => true, 'copy' => true, 'hardlink' => true, 'softlink' => true, 'label' => true);
-    $modes = array('all' => true, 'any' => true, 'exact' => true);
-    $statuses = array(
+    $ops = ['move' => true, 'copy' => true, 'hardlink' => true, 'softlink' => true, 'label' => true];
+    $modes = ['all' => true, 'any' => true, 'exact' => true];
+    $statuses = [
         'downloading' => true, 'seeding' => true, 'finished' => true, 'paused' => true,
         'stopped' => true, 'hashing' => true, 'error' => true,
-    );
-    $out = array();
+    ];
+    $out = [];
     $i = 0;
     foreach ($value as $raw) {
         if (!is_array($raw)) {
@@ -444,7 +472,7 @@ function tagshift_sanitize_rules($value)
             continue;
         }
         $mode = isset($raw['tagMode']) ? (string) $raw['tagMode'] : 'all';
-        $stat = array();
+        $stat = [];
         if (isset($raw['statuses']) && is_array($raw['statuses'])) {
             foreach ($raw['statuses'] as $status) {
                 $status = (string) $status;
@@ -455,14 +483,14 @@ function tagshift_sanitize_rules($value)
         }
         $id = isset($raw['id']) ? substr((string) $raw['id'], 0, 40) : '';
         $name = isset($raw['name']) ? substr((string) $raw['name'], 0, 80) : '';
-        $out[] = array(
+        $out[] = [
             'id' => $id !== '' ? $id : ('r' . $i),
             'name' => $name !== '' ? $name : ('Rule ' . ($i + 1)),
             'enabled' => tagshift_as_bool(isset($raw['enabled']) ? $raw['enabled'] : true, true),
             'statuses' => $stat,
-            'tags' => tagshift_as_tags(isset($raw['tags']) ? $raw['tags'] : array()),
+            'tags' => tagshift_as_tags(isset($raw['tags']) ? $raw['tags'] : []),
             'tagMode' => isset($modes[$mode]) ? $mode : 'all',
-            'excludeTags' => tagshift_as_tags(isset($raw['excludeTags']) ? $raw['excludeTags'] : array()),
+            'excludeTags' => tagshift_as_tags(isset($raw['excludeTags']) ? $raw['excludeTags'] : []),
             'nameContains' => isset($raw['nameContains']) ? substr((string) $raw['nameContains'], 0, 80) : '',
             'trackerContains' => isset($raw['trackerContains']) ? substr((string) $raw['trackerContains'], 0, 80) : '',
             'minRatio' => tagshift_num_or_null(isset($raw['minRatio']) ? $raw['minRatio'] : null),
@@ -471,12 +499,12 @@ function tagshift_sanitize_rules($value)
             'operation' => $operation,
             'pathTemplate' => isset($raw['pathTemplate']) ? substr((string) $raw['pathTemplate'], 0, 300) : '',
             'setLabel' => isset($raw['setLabel']) ? substr((string) $raw['setLabel'], 0, 200) : '',
-            'addTags' => tagshift_as_tags(isset($raw['addTags']) ? $raw['addTags'] : array()),
-            'removeTags' => tagshift_as_tags(isset($raw['removeTags']) ? $raw['removeTags'] : array()),
+            'addTags' => tagshift_as_tags(isset($raw['addTags']) ? $raw['addTags'] : []),
+            'removeTags' => tagshift_as_tags(isset($raw['removeTags']) ? $raw['removeTags'] : []),
             'stopAfter' => tagshift_as_bool(isset($raw['stopAfter']) ? $raw['stopAfter'] : false, false),
             'onlyOnce' => tagshift_as_bool(isset($raw['onlyOnce']) ? $raw['onlyOnce'] : true, true),
             'stopRules' => tagshift_as_bool(isset($raw['stopRules']) ? $raw['stopRules'] : true, true),
-        );
+        ];
         $i++;
         if (count($out) >= 40) {
             break;
@@ -515,7 +543,7 @@ function tagshift_status_of($row)
     return 'stopped';
 }
 
-function tagshift_copy_tree($src, $dst, $mode)
+function tagshift_copy_tree($src, $dst, $mode, &$fellBack)
 {
     if (is_link($src) || is_file($src)) {
         $parent = dirname($dst);
@@ -526,7 +554,11 @@ function tagshift_copy_tree($src, $dst, $mode)
             return copy($src, $dst);
         }
         if ($mode === 'hardlink') {
-            return @link($src, $dst) || copy($src, $dst);
+            if (@link($src, $dst)) {
+                return true;
+            }
+            $fellBack = true;
+            return copy($src, $dst);
         }
         if ($mode === 'softlink') {
             return symlink($src, $dst);
@@ -554,7 +586,7 @@ function tagshift_copy_tree($src, $dst, $mode)
         if ($item === '.' || $item === '..') {
             continue;
         }
-        if (!tagshift_copy_tree($src . '/' . $item, $dst . '/' . $item, $mode)) {
+        if (!tagshift_copy_tree($src . '/' . $item, $dst . '/' . $item, $mode, $fellBack)) {
             return false;
         }
     }
@@ -584,17 +616,29 @@ function tagshift_delete_tree($path)
     return rmdir($path);
 }
 
-function tagshift_move_path($src, $dst)
+function tagshift_ensure_dir($dir)
+{
+    if (is_dir($dir)) {
+        return true;
+    }
+    return @mkdir($dir, 0775, true);
+}
+
+function tagshift_place_data($src, $dst)
 {
     $parent = dirname($dst);
-    if (!is_dir($parent) && !mkdir($parent, 0775, true)) {
+    if (!tagshift_ensure_dir($parent)) {
         return false;
     }
     if (@rename($src, $dst)) {
-        return true;
+        return "renamed";
     }
-    if (!tagshift_copy_tree($src, $dst, 'copy')) {
+    $fellBack = false;
+    if (!tagshift_copy_tree($src, $dst, "copy", $fellBack)) {
         return false;
     }
-    return tagshift_delete_tree($src);
+    if (!file_exists($dst)) {
+        return false;
+    }
+    return "copied";
 }

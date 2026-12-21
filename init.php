@@ -9,10 +9,10 @@ $scheduleOk = $tagshift->setHandlers();
 
 $theSettings->registerPlugin($plugin["name"], $pInfo["perms"]);
 
-$jResult .= "theWebUI.tagshift=" . tagshift_json(array(
+$jResult .= "theWebUI.tagshift=" . tagshift_js([
     "enabled" => $tagshift->enabled ? 1 : 0,
     "interval" => $tagshift->interval,
     "rules" => $tagshift->rules,
     "scheduleOk" => $scheduleOk ? 1 : 0,
     "scheduleError" => $tagshift->scheduleError,
-)) . ";";
+]) . ";";
